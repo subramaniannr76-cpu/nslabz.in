@@ -1,0 +1,6 @@
+{
+  "name": "NS LABZ",
+  "description": "Small Ideas. Meaningful Solutions. A Better Tomorrow. Practical digital applications, calculators, and learning tools crafted in India by NS LABZ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// NS LABZ — Prepared Cloud Firestore Security Rules
+// Deploy this file only after creating your Firebase project, enabling an
+// authentication provider (such as Google Sign-In or Email Link/Password),
+// verifying the administrator email (nslabz.india@gmail.com), and setting up Firestore.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'nslabz.india@gmail.com';
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    // Publicly readable application catalog; only the verified admin can modify it.
+    match /apps/{appId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Publicly readable application categories; only the verified admin can modify them.
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Publicly readable updates & announcements; only the verified admin can publish/edit.
+    match /updates/{updateId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Feedback submissions (reviews, bug reports, suggestions, general).
+    // Public users may only create entries locked to status == 'pending'.
+    // Private contact emails and non-approved submissions are readable strictly by the admin.
+    match /feedback/{feedbackId} {
+      allow create: if request.resource.data.status == 'pending'
+        && request.resource.data.type in ['review', 'bug', 'suggestion', 'general']
+        && isValidNonEmptyString(request.resource.data.message, 4000)
+        && (!request.resource.data.isChildFocused || request.resource.data.guardianConfirmed == true);
+
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Separate public projection written exclusively by the admin upon approving an app review.
+    // Prevents leaking optional reviewer email addresses to public clients.
+    match /published_reviews/{reviewId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Contact form inquiries — write-only for visitors, read/manage strictly by the admin.
+    match /contact_messages/{messageId} {
+      allow create: if request.resource.data.status == 'new'
+        && isValidNonEmptyString(request.resource.data.name, 120)
+        && isValidNonEmptyString(request.resource.data.email, 180)
+        && isValidNonEmptyString(request.resource.data.subject, 200)
+        && isValidNonEmptyString(request.resource.data.message, 4000);
+
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
