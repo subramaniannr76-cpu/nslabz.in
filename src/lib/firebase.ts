@@ -56,8 +56,10 @@ export function getFirebaseServices(): FirebaseServices | null {
 
   const app = getApps().length > 0 ? getApp() : initializeApp(config);
   const auth = getAuth(app);
-  const databaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
-  const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+  const databaseId =
+    env.VITE_FIREBASE_DATABASE_ID?.trim() ||
+    'ai-studio-woodcutpro20-58742738-3899-4fbf-b2ed-ea38933fe993';
+  const db = getFirestore(app, databaseId);
 
   cachedServices = { app, auth, db };
   return cachedServices;

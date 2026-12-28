@@ -27,7 +27,7 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
   presetNonce,
 }) => {
   const { language, t } = useLanguage();
-  const { apps, categories, feedback, submitFeedback } = useStore();
+  const { apps, categories, feedback, firebaseEnabled, submitFeedback } = useStore();
 
   const [activeTab, setActiveTab] = useState<FeedbackType>('review');
   const [appId, setAppId] = useState<string>('');
@@ -275,9 +275,11 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
                           {submittedRecord.id}
                         </span>
                       </p>
-                      <p className="mt-2 text-xs leading-relaxed text-[#607085]">
-                        {t.feedback.confirmStorageNote}
-                      </p>
+                      {!firebaseEnabled && (
+                        <p className="mt-2 text-xs leading-relaxed text-[#607085]">
+                          {t.feedback.confirmStorageNote}
+                        </p>
+                      )}
                       <button
                         type="button"
                         onClick={() => resetForm()}
