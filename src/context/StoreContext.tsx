@@ -1,4 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import type {
   AppCategory,
   AppItem,
@@ -15,6 +27,13 @@ import {
   INITIAL_CATEGORIES,
   INITIAL_UPDATES,
 } from '../data/seedData';
+import {
+  getFirebaseServices,
+  isVerifiedAdminEmail,
+  logFirestoreError,
+  OperationType,
+  stripUndefined,
+} from '../lib/firebase';
 import { createReferenceId } from '../lib/validation';
 
 const STORAGE_KEYS = {
@@ -45,6 +64,24 @@ function writeStorage<T>(key: string, value: T): void {
   }
 }
 
+function buildPublishedReviewPayload(item: FeedbackItem): Record<string, unknown> {
+  // Explicitly omit authorEmail and adminNote so private info is never published.
+  return stripUndefined({
+    id: item.id,
+    type: 'review',
+    status: 'approved',
+    createdAt: item.createdAt,
+    appId: item.appId,
+    categoryId: item.categoryId,
+    isChildFocused: Boolean(item.isChildFocused),
+    guardianConfirmed: Boolean(item.guardianConfirmed),
+    authorName: item.authorName.trim().slice(0, 120),
+    rating: item.rating,
+    title: item.title.trim().slice(0, 200),
+    message: item.message.trim().slice(0, 4000),
+  });
+}
+
 export type NewFeedbackInput = {
   type: FeedbackType;
   appId?: string;
@@ -72,6 +109,10 @@ interface StoreContextValue {
   setEmblemPreviewUrl: (dataUrl: string | null) => void;
   brandProfile: BrandProfile;
   updateBrandProfile: (patch: Partial<BrandProfile>) => void;
+  firebaseEnabled: boolean;
+  authReady: boolean;
+  adminUser: User | null;
+  isAdminAuthenticated: boolean;
   submitFeedback: (input: NewFeedbackInput) => FeedbackItem;
   updateFeedbackStatus: (id: string, status: FeedbackStatus, adminNote?: string) => void;
   deleteFeedback: (id: string) => void;
@@ -97,6 +138,15 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const firebaseServices = getFirebaseServices();
+  const firebaseEnabled = Boolean(firebaseServices);
+
+  const [authReady, setAuthReady] = useState(!firebaseEnabled);
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const isAdminAuthenticated = Boolean(
+    adminUser && isVerifiedAdminEmail(adminUser.email, adminUser.emailVerified)
+  );
+
   const [categories, setCategories] = useState<AppCategory[]>(() =>
     readStorage(STORAGE_KEYS.categories, INITIAL_CATEGORIES)
   );
@@ -127,12 +177,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [updates, setUpdates] = useState<UpdateEntry[]>(() =>
     readStorage(STORAGE_KEYS.updates, INITIAL_UPDATES)
   );
-  const [feedback, setFeedback] = useState<FeedbackItem[]>(() =>
+
+  // Local preview stores (used when Firebase env vars are not configured)
+  const [localFeedback, setLocalFeedback] = useState<FeedbackItem[]>(() =>
     readStorage(STORAGE_KEYS.feedback, [])
   );
-  const [contacts, setContacts] = useState<ContactSubmission[]>(() =>
+  const [localContacts, setLocalContacts] = useState<ContactSubmission[]>(() =>
     readStorage(STORAGE_KEYS.contacts, [])
   );
+
+  // Firestore-backed stores (used when Firebase env vars are configured)
+  const [publishedReviews, setPublishedReviews] = useState<FeedbackItem[]>([]);
+  const [adminFeedback, setAdminFeedback] = useState<FeedbackItem[]>([]);
+  const [adminContacts, setAdminContacts] = useState<ContactSubmission[]>([]);
+
   const [emblemPreviewUrl, setEmblemPreviewUrlState] = useState<string | null>(() =>
     readStorage<string | null>(STORAGE_KEYS.emblem, null)
   );
@@ -143,10 +201,155 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => writeStorage(STORAGE_KEYS.categories, categories), [categories]);
   useEffect(() => writeStorage(STORAGE_KEYS.apps, apps), [apps]);
   useEffect(() => writeStorage(STORAGE_KEYS.updates, updates), [updates]);
-  useEffect(() => writeStorage(STORAGE_KEYS.feedback, feedback), [feedback]);
-  useEffect(() => writeStorage(STORAGE_KEYS.contacts, contacts), [contacts]);
+  useEffect(() => writeStorage(STORAGE_KEYS.feedback, localFeedback), [localFeedback]);
+  useEffect(() => writeStorage(STORAGE_KEYS.contacts, localContacts), [localContacts]);
   useEffect(() => writeStorage(STORAGE_KEYS.emblem, emblemPreviewUrl), [emblemPreviewUrl]);
   useEffect(() => writeStorage(STORAGE_KEYS.brandProfile, brandProfile), [brandProfile]);
+
+  // Listen to Firebase Auth state changes when Firebase is configured
+  useEffect(() => {
+    if (!firebaseServices) return;
+    const unsubscribe = onAuthStateChanged(firebaseServices.auth, (user) => {
+      setAdminUser(user);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, [firebaseServices]);
+
+  // Public listener for approved reviews (safe projection without authorEmail)
+  useEffect(() => {
+    if (!firebaseServices) return;
+    const q = query(
+      collection(firebaseServices.db, 'published_reviews'),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const rows: FeedbackItem[] = snapshot.docs.map((snap) => {
+          const data = snap.data();
+          return {
+            id: typeof data.id === 'string' ? data.id : snap.id,
+            type: 'review',
+            status: 'approved',
+            createdAt:
+              typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+            appId: typeof data.appId === 'string' ? data.appId : undefined,
+            categoryId: typeof data.categoryId === 'string' ? data.categoryId : undefined,
+            isChildFocused: Boolean(data.isChildFocused),
+            guardianConfirmed: Boolean(data.guardianConfirmed),
+            authorName: typeof data.authorName === 'string' ? data.authorName : 'Anonymous',
+            rating: typeof data.rating === 'number' ? data.rating : undefined,
+            title: typeof data.title === 'string' ? data.title : '',
+            message: typeof data.message === 'string' ? data.message : '',
+          };
+        });
+        setPublishedReviews(rows);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, 'published_reviews');
+      }
+    );
+    return unsubscribe;
+  }, [firebaseServices]);
+
+  // Admin-only listeners for full feedback queue and contact messages
+  useEffect(() => {
+    if (!firebaseServices || !isAdminAuthenticated) {
+      setAdminFeedback([]);
+      setAdminContacts([]);
+      return;
+    }
+
+    const feedbackQuery = query(
+      collection(firebaseServices.db, 'feedback'),
+      orderBy('createdAt', 'desc'),
+      limit(200)
+    );
+    const unsubscribeFeedback = onSnapshot(
+      feedbackQuery,
+      (snapshot) => {
+        const rows: FeedbackItem[] = snapshot.docs.map((snap) => {
+          const data = snap.data();
+          return {
+            id: typeof data.id === 'string' ? data.id : snap.id,
+            type: (data.type as FeedbackType) ?? 'general',
+            status: (data.status as FeedbackStatus) ?? 'pending',
+            createdAt:
+              typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+            appId: typeof data.appId === 'string' ? data.appId : undefined,
+            categoryId: typeof data.categoryId === 'string' ? data.categoryId : undefined,
+            isChildFocused: Boolean(data.isChildFocused),
+            guardianConfirmed: Boolean(data.guardianConfirmed),
+            authorName: typeof data.authorName === 'string' ? data.authorName : '',
+            authorEmail: typeof data.authorEmail === 'string' ? data.authorEmail : undefined,
+            rating: typeof data.rating === 'number' ? data.rating : undefined,
+            title: typeof data.title === 'string' ? data.title : '',
+            message: typeof data.message === 'string' ? data.message : '',
+            appVersion: typeof data.appVersion === 'string' ? data.appVersion : undefined,
+            deviceInfo: typeof data.deviceInfo === 'string' ? data.deviceInfo : undefined,
+            severity:
+              data.severity === 'low' || data.severity === 'medium' || data.severity === 'high'
+                ? data.severity
+                : undefined,
+            stepsToReproduce:
+              typeof data.stepsToReproduce === 'string' ? data.stepsToReproduce : undefined,
+            adminNote: typeof data.adminNote === 'string' ? data.adminNote : undefined,
+          };
+        });
+        setAdminFeedback(rows);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, 'feedback');
+      }
+    );
+
+    const contactsQuery = query(
+      collection(firebaseServices.db, 'contact_messages'),
+      orderBy('createdAt', 'desc'),
+      limit(200)
+    );
+    const unsubscribeContacts = onSnapshot(
+      contactsQuery,
+      (snapshot) => {
+        const rows: ContactSubmission[] = snapshot.docs.map((snap) => {
+          const data = snap.data();
+          return {
+            id: typeof data.id === 'string' ? data.id : snap.id,
+            name: typeof data.name === 'string' ? data.name : '',
+            email: typeof data.email === 'string' ? data.email : '',
+            subject: typeof data.subject === 'string' ? data.subject : '',
+            message: typeof data.message === 'string' ? data.message : '',
+            createdAt:
+              typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+            status: data.status === 'reviewed' ? 'reviewed' : 'recorded_locally',
+          };
+        });
+        setAdminContacts(rows);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, 'contact_messages');
+      }
+    );
+
+    return () => {
+      unsubscribeFeedback();
+      unsubscribeContacts();
+    };
+  }, [firebaseServices, isAdminAuthenticated]);
+
+  const feedback = firebaseEnabled
+    ? isAdminAuthenticated
+      ? adminFeedback
+      : publishedReviews
+    : localFeedback;
+
+  const contacts = firebaseEnabled
+    ? isAdminAuthenticated
+      ? adminContacts
+      : []
+    : localContacts;
 
   const setEmblemPreviewUrl = (dataUrl: string | null) => {
     setEmblemPreviewUrlState(dataUrl);
@@ -164,18 +367,67 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
    * User feedback is never auto-published.
    */
   const submitFeedback = (input: NewFeedbackInput): FeedbackItem => {
+    const safeMessage = input.message.trim().slice(0, 4000);
     const record: FeedbackItem = {
       id: createReferenceId('FBK'),
       ...input,
+      authorName: input.authorName.trim().slice(0, 120),
+      authorEmail: input.authorEmail?.trim().slice(0, 180) || undefined,
+      title: input.title.trim().slice(0, 200),
+      message: safeMessage,
+      guardianConfirmed: input.isChildFocused ? Boolean(input.guardianConfirmed) : false,
       status: 'pending',
       createdAt: new Date().toISOString(),
     };
-    setFeedback((prev) => [record, ...prev]);
+
+    if (firebaseServices) {
+      const payload = stripUndefined({
+        ...record,
+        status: 'pending',
+      });
+      void setDoc(doc(firebaseServices.db, 'feedback', record.id), payload).catch((error) => {
+        logFirestoreError(error, OperationType.CREATE, `feedback/${record.id}`);
+      });
+      return record;
+    }
+
+    setLocalFeedback((prev) => [record, ...prev]);
     return record;
   };
 
   const updateFeedbackStatus = (id: string, status: FeedbackStatus, adminNote?: string) => {
-    setFeedback((prev) =>
+    if (firebaseServices && isAdminAuthenticated) {
+      const target = adminFeedback.find((item) => item.id === id);
+      const patch = stripUndefined({
+        status,
+        adminNote: adminNote !== undefined ? adminNote : target?.adminNote,
+      });
+
+      void updateDoc(doc(firebaseServices.db, 'feedback', id), patch).catch((error) => {
+        logFirestoreError(error, OperationType.UPDATE, `feedback/${id}`);
+      });
+
+      if (target && target.type === 'review') {
+        const reviewRef = doc(firebaseServices.db, 'published_reviews', id);
+        if (status === 'approved') {
+          const updatedItem: FeedbackItem = {
+            ...target,
+            status,
+            adminNote: adminNote !== undefined ? adminNote : target.adminNote,
+          };
+          void setDoc(reviewRef, buildPublishedReviewPayload(updatedItem)).catch((error) => {
+            logFirestoreError(error, OperationType.WRITE, `published_reviews/${id}`);
+          });
+        } else {
+          void deleteDoc(reviewRef).catch((error) => {
+            logFirestoreError(error, OperationType.DELETE, `published_reviews/${id}`);
+          });
+        }
+      }
+      return;
+    }
+
+    setLocalFeedback((prev) =>
       prev.map((item) =>
         item.id === id
           ? { ...item, status, adminNote: adminNote !== undefined ? adminNote : item.adminNote }
@@ -185,7 +437,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteFeedback = (id: string) => {
-    setFeedback((prev) => prev.filter((item) => item.id !== id));
+    if (firebaseServices && isAdminAuthenticated) {
+      const target = adminFeedback.find((item) => item.id === id);
+      void deleteDoc(doc(firebaseServices.db, 'feedback', id)).catch((error) => {
+        logFirestoreError(error, OperationType.DELETE, `feedback/${id}`);
+      });
+      if (target && target.type === 'review') {
+        void deleteDoc(doc(firebaseServices.db, 'published_reviews', id)).catch((error) => {
+          logFirestoreError(error, OperationType.DELETE, `published_reviews/${id}`);
+        });
+      }
+      return;
+    }
+
+    setLocalFeedback((prev) => prev.filter((item) => item.id !== id));
   };
 
   const submitContact = (input: {
@@ -196,25 +461,61 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }): ContactSubmission => {
     const record: ContactSubmission = {
       id: createReferenceId('MSG'),
-      name: input.name.trim(),
-      email: input.email.trim(),
-      subject: input.subject.trim(),
-      message: input.message.trim(),
+      name: input.name.trim().slice(0, 120),
+      email: input.email.trim().slice(0, 180),
+      subject: input.subject.trim().slice(0, 200),
+      message: input.message.trim().slice(0, 4000),
       createdAt: new Date().toISOString(),
       status: 'recorded_locally',
     };
-    setContacts((prev) => [record, ...prev]);
+
+    if (firebaseServices) {
+      // firestore.rules enforces status == 'new' for visitor-created contact_messages.
+      const firestorePayload = {
+        id: record.id,
+        name: record.name,
+        email: record.email,
+        subject: record.subject,
+        message: record.message,
+        createdAt: record.createdAt,
+        status: 'new',
+      };
+      void setDoc(doc(firebaseServices.db, 'contact_messages', record.id), firestorePayload).catch(
+        (error) => {
+          logFirestoreError(error, OperationType.CREATE, `contact_messages/${record.id}`);
+        }
+      );
+      return record;
+    }
+
+    setLocalContacts((prev) => [record, ...prev]);
     return record;
   };
 
   const markContactReviewed = (id: string) => {
-    setContacts((prev) =>
+    if (firebaseServices && isAdminAuthenticated) {
+      void updateDoc(doc(firebaseServices.db, 'contact_messages', id), {
+        status: 'reviewed',
+      }).catch((error) => {
+        logFirestoreError(error, OperationType.UPDATE, `contact_messages/${id}`);
+      });
+      return;
+    }
+
+    setLocalContacts((prev) =>
       prev.map((item) => (item.id === id ? { ...item, status: 'reviewed' } : item))
     );
   };
 
   const deleteContact = (id: string) => {
-    setContacts((prev) => prev.filter((item) => item.id !== id));
+    if (firebaseServices && isAdminAuthenticated) {
+      void deleteDoc(doc(firebaseServices.db, 'contact_messages', id)).catch((error) => {
+        logFirestoreError(error, OperationType.DELETE, `contact_messages/${id}`);
+      });
+      return;
+    }
+
+    setLocalContacts((prev) => prev.filter((item) => item.id !== id));
   };
 
   const addApp = (app: Omit<AppItem, 'id' | 'updatedAt'>): AppItem => {
@@ -280,8 +581,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCategories(INITIAL_CATEGORIES);
     setApps(INITIAL_APPS);
     setUpdates(INITIAL_UPDATES);
-    setFeedback([]);
-    setContacts([]);
+    setLocalFeedback([]);
+    setLocalContacts([]);
     setEmblemPreviewUrlState(null);
     setBrandProfile(INITIAL_BRAND_PROFILE);
   };
@@ -298,6 +599,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setEmblemPreviewUrl,
         brandProfile,
         updateBrandProfile,
+        firebaseEnabled,
+        authReady,
+        adminUser,
+        isAdminAuthenticated,
         submitFeedback,
         updateFeedbackStatus,
         deleteFeedback,

@@ -87,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
           }}
           className="font-display text-lg font-bold tracking-[0.03em] text-white transition-colors duration-150 hover:text-[#D4AF62] whitespace-nowrap shrink-0"
         >
-          NS Labz.in
+          NS labz.in
         </a>
 
         {/* Zone 2: Primary single-line text links */}

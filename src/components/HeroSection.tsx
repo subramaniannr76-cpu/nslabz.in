@@ -55,7 +55,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onNavigateSection }) =
           {/* Primary headline column */}
           <div className="flex flex-col justify-center lg:col-span-6">
             <p className="text-sm font-medium text-[#D4AF62] tracking-[0.01em]">
-              {t.hero.kicker}
+              {t.hero.kicker.replace('NS LABZ', 'NS labz')}
             </p>
             <h1 className="mt-4 font-display text-[clamp(2.2rem,3.9vw,3.45rem)] font-bold leading-[1.12] tracking-[-0.02em] text-white text-balance">
               {t.meta.tagline}

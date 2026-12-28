@@ -12,6 +12,55 @@ interface FooterProps {
   onNavigateView: (view: RouteView) => void;
 }
 
+function renderTricolorMadeInIndia(text: string): React.ReactNode {
+  const match = text.match(/^(Made)(\s+)(in)(\s+)(India\.?)$/i);
+  if (match) {
+    return (
+      <>
+        <span className="text-[#FF9933]">{match[1]}</span>
+        {match[2]}
+        <span className="text-[#FFFFFF]">{match[3]}</span>
+        {match[4]}
+        <span className="text-[#138808]">{match[5]}</span>
+      </>
+    );
+  }
+  const parts = text.split(/(\s+)/);
+  const wordCount = parts.filter((p) => p.trim().length > 0).length;
+  if (wordCount >= 3) {
+    let idx = 0;
+    return parts.map((part, i) => {
+      if (!part.trim()) return part;
+      const color =
+        idx === 0
+          ? 'text-[#FF9933]'
+          : idx === wordCount - 1
+            ? 'text-[#138808]'
+            : 'text-[#FFFFFF]';
+      idx++;
+      return (
+        <span key={i} className={color}>
+          {part}
+        </span>
+      );
+    });
+  }
+  if (wordCount === 2) {
+    let idx = 0;
+    return parts.map((part, i) => {
+      if (!part.trim()) return part;
+      const color = idx === 0 ? 'text-[#FF9933]' : 'text-[#138808]';
+      idx++;
+      return (
+        <span key={i} className={color}>
+          {part}
+        </span>
+      );
+    });
+  }
+  return <span className="text-[#FF9933]">{text}</span>;
+}
+
 export const Footer: React.FC<FooterProps> = ({ onNavigateSection, onNavigateView }) => {
   const { t } = useLanguage();
   const { emblemPreviewUrl, categories, apps } = useStore();
@@ -39,18 +88,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigateSection, onNavigateVie
               <EmblemPlaceholder size="footer" />
               <div>
                 <p className="font-display text-lg font-bold tracking-[0.06em] text-white">
-                  {t.meta.siteTitle}
+                  NS labz.in
                 </p>
-                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#95A6BC]">
-                  <span>{t.meta.madeInIndia}</span>
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex h-3.5 w-3.5 shrink-0 flex-col overflow-hidden rounded-full ring-1 ring-white/25"
-                  >
-                    <span className="h-1/3 w-full bg-[#FF9933]" />
-                    <span className="h-1/3 w-full bg-[#FFFFFF]" />
-                    <span className="h-1/3 w-full bg-[#138808]" />
-                  </span>
+                <p className="mt-1 text-xs font-medium">
+                  {renderTricolorMadeInIndia(t.meta.madeInIndia)}
                 </p>
               </div>
             </div>
@@ -169,7 +210,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigateSection, onNavigateVie
         <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-[#163055] pt-6 text-xs text-[#95A6BC] sm:flex-row sm:items-center">
           <p>
             {t.meta.copyright}{' '}
-            <span className="ms-1 text-[#CBD5E1]">{t.meta.madeInIndia}</span>
+            <span className="ms-1 font-medium">{renderTricolorMadeInIndia(t.meta.madeInIndia)}</span>
           </p>
           <button
             type="button"

@@ -4,6 +4,7 @@ import {
   Check,
   Edit3,
   Lock,
+  LogOut,
   Mail,
   Plus,
   RotateCcw,
@@ -14,6 +15,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import {
@@ -22,6 +28,7 @@ import {
   getSetupChecklist,
   isFirebaseConfigured,
 } from '../lib/firebaseConfig';
+import { getFirebaseServices, isVerifiedAdminEmail } from '../lib/firebase';
 import { formatIsoDate, isSafeHttpUrl, slugify } from '../lib/validation';
 import type {
   AppCategory,
@@ -64,9 +71,92 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
 
   // Explicit opt-in sandbox preview only — NEVER treated or labeled as authenticated login.
   const [previewMode, setPreviewMode] = useState(false);
+  const [authEmail, setAuthEmail] = useState(AUTHORIZED_ADMIN_EMAIL);
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('apps');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleAdminSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const services = getFirebaseServices();
+    if (!services) return;
+    setAuthError('');
+    setVerificationSent(false);
+
+    const trimmedEmail = authEmail.trim();
+    if (trimmedEmail.toLowerCase() !== AUTHORIZED_ADMIN_EMAIL.toLowerCase()) {
+      setAuthError(`Access is restricted strictly to ${AUTHORIZED_ADMIN_EMAIL}.`);
+      return;
+    }
+    if (!authPassword) {
+      setAuthError('Please enter your administrator password.');
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const cred = await signInWithEmailAndPassword(services.auth, trimmedEmail, authPassword);
+      if (!isVerifiedAdminEmail(cred.user.email, cred.user.emailVerified)) {
+        if (cred.user.email?.toLowerCase() !== AUTHORIZED_ADMIN_EMAIL.toLowerCase()) {
+          await signOut(services.auth);
+          setAuthError(`Access is restricted strictly to ${AUTHORIZED_ADMIN_EMAIL}.`);
+        } else {
+          setAuthError(
+            `Please verify ${AUTHORIZED_ADMIN_EMAIL} first. Click "Send verification email" below, verify your inbox, then sign in again.`
+          );
+        }
+        return;
+      }
+      setAuthPassword('');
+      notify('Signed in as verified administrator.');
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAuthError('Invalid email or password.');
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('Too many failed attempts. Please wait a moment and try again.');
+      } else {
+        setAuthError('Unable to sign in. Confirm Email/Password auth is enabled in Firebase.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSendVerification = async () => {
+    const services = getFirebaseServices();
+    const user = services?.auth.currentUser;
+    if (!user) return;
+    try {
+      await sendEmailVerification(user);
+      setVerificationSent(true);
+      setAuthError('');
+    } catch {
+      setAuthError('Could not send verification email right now. Please try again shortly.');
+    }
+  };
+
+  const handleAdminSignOut = async () => {
+    const services = getFirebaseServices();
+    if (!services) return;
+    try {
+      await signOut(services.auth);
+      setPreviewMode(false);
+      setAuthPassword('');
+      setAuthError('');
+      setVerificationSent(false);
+    } catch {
+      notify('Unable to sign out right now.');
+    }
+  };
 
   // Apps form state
   const [showAppForm, setShowAppForm] = useState(false);
@@ -402,8 +492,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
     }
   };
 
-  // --- SECURITY GATE (shown before entering local UI preview) ---
-  if (!previewMode) {
+  // --- SECURITY GATE (shown before authenticated login or local UI preview) ---
+  if (!store.isAdminAuthenticated && !previewMode) {
+    const awaitingVerification = Boolean(
+      store.adminUser &&
+        store.adminUser.email?.toLowerCase() === AUTHORIZED_ADMIN_EMAIL.toLowerCase() &&
+        !store.adminUser.emailVerified
+    );
+
     return (
       <section className="min-h-[75vh] bg-[#F5F6F8] py-14 lg:py-20">
         <div className="mx-auto max-w-[820px] px-4 sm:px-6">
@@ -427,19 +523,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
               </div>
             </div>
 
-            <div className="mt-7 rounded-md border border-[#D4AF62] bg-[#F5F6F8] p-5">
-              <div className="flex items-start gap-3">
-                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#856522]" aria-hidden="true" />
-                <div>
-                  <h2 className="font-display text-sm font-semibold text-[#071426]">
-                    {t.admin.notConfiguredTitle}
-                  </h2>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#334257]">
-                    {t.admin.notConfiguredBody}
-                  </p>
+            {!firebaseReady && (
+              <div className="mt-7 rounded-md border border-[#D4AF62] bg-[#F5F6F8] p-5">
+                <div className="flex items-start gap-3">
+                  <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#856522]" aria-hidden="true" />
+                  <div>
+                    <h2 className="font-display text-sm font-semibold text-[#071426]">
+                      {t.admin.notConfiguredTitle}
+                    </h2>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#334257]">
+                      {t.admin.notConfiguredBody}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <dl className="mt-6 border-y border-[#ECEFF3] py-4 text-sm">
               <dt className="text-xs font-medium text-[#607085]">
@@ -450,29 +548,110 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
               </dd>
             </dl>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                disabled={!firebaseReady}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#071426] px-5 py-2.5 text-sm font-semibold text-white opacity-50 cursor-not-allowed"
-              >
-                {t.admin.providerSignInBtn}
-              </button>
+            {firebaseReady ? (
+              <form onSubmit={handleAdminSignIn} className="mt-6 space-y-4">
+                <div>
+                  <label
+                    htmlFor="admin-login-email"
+                    className="block text-xs font-medium text-[#071426]"
+                  >
+                    Administrator Email
+                  </label>
+                  <input
+                    id="admin-login-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-md border border-[#DCE1E8] px-3 text-sm text-[#071426] focus:border-[#071426] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="admin-login-password"
+                    className="block text-xs font-medium text-[#071426]"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="admin-login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-md border border-[#DCE1E8] px-3 text-sm text-[#071426] focus:border-[#071426] focus:outline-none"
+                  />
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setPreviewMode(true)}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#071426] bg-white px-5 py-2.5 text-sm font-semibold text-[#071426] transition-colors hover:bg-[#F5F6F8] cursor-pointer"
-              >
-                {t.admin.openPreviewBtn}
-              </button>
-            </div>
+                {authError && (
+                  <p role="alert" className="text-xs font-medium text-[#9F1239]">
+                    {authError}
+                  </p>
+                )}
+                {verificationSent && (
+                  <p role="status" className="text-xs font-medium text-[#0E6245]">
+                    Verification email sent to {AUTHORIZED_ADMIN_EMAIL}. Verify it and sign in again.
+                  </p>
+                )}
 
-            <p className="mt-3 text-xs text-[#607085]">
-              Opening the local preview lets you inspect workflows and test feedback moderation in
-              this browser only. It does not simulate a password login or publish changes for other
-              visitors.
-            </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#071426] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0C1F3A] disabled:opacity-60 cursor-pointer"
+                  >
+                    {authBusy ? 'Signing in…' : 'Sign In'}
+                  </button>
+
+                  {awaitingVerification && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleSendVerification}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#D4AF62] bg-white px-4 py-2.5 text-sm font-semibold text-[#856522] hover:bg-[#F5F6F8] cursor-pointer"
+                      >
+                        Send verification email
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleAdminSignOut}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#DCE1E8] bg-white px-4 py-2.5 text-sm font-medium text-[#334257] hover:bg-[#F5F6F8] cursor-pointer"
+                      >
+                        Sign Out
+                      </button>
+                    </>
+                  )}
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#071426] px-5 py-2.5 text-sm font-semibold text-white opacity-50 cursor-not-allowed"
+                  >
+                    {t.admin.providerSignInBtn}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#071426] bg-white px-5 py-2.5 text-sm font-semibold text-[#071426] transition-colors hover:bg-[#F5F6F8] cursor-pointer"
+                  >
+                    {t.admin.openPreviewBtn}
+                  </button>
+                </div>
+
+                <p className="mt-3 text-xs text-[#607085]">
+                  Opening the local preview lets you inspect workflows and test feedback moderation in
+                  this browser only. It does not simulate a password login or publish changes for other
+                  visitors.
+                </p>
+              </>
+            )}
 
             {/* Quick view of required configuration items */}
             <div className="mt-9 border-t border-[#DCE1E8] pt-7">
@@ -514,20 +693,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
 
   return (
     <section dir="ltr" className="min-h-[80vh] bg-[#F5F6F8] pb-20">
-      {/* Unmistakable preview honesty strip */}
+      {/* Authenticated or preview status bar */}
       <div className="border-b border-[#D4AF62]/50 bg-[#0C1F3A] text-[#F1F5F9]">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs sm:px-6">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-[#D4AF62]" aria-hidden="true" />
-            <span>{t.admin.previewBanner}</span>
+            {store.isAdminAuthenticated ? (
+              <>
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[#D4AF62]" aria-hidden="true" />
+                <span>
+                  Signed in as <strong>{store.adminUser?.email}</strong> — Cloud Firestore live sync
+                  active for Feedback, Published Reviews, and Contact Messages.
+                </span>
+              </>
+            ) : (
+              <>
+                <ShieldAlert className="h-4 w-4 shrink-0 text-[#D4AF62]" aria-hidden="true" />
+                <span>{t.admin.previewBanner}</span>
+              </>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setPreviewMode(false)}
-            className="font-semibold text-[#D4AF62] underline underline-offset-4 hover:text-[#E0C27D] whitespace-nowrap cursor-pointer"
-          >
-            {t.admin.exitPreviewBtn}
-          </button>
+          {store.isAdminAuthenticated ? (
+            <button
+              type="button"
+              onClick={handleAdminSignOut}
+              className="inline-flex items-center gap-1.5 font-semibold text-[#D4AF62] underline underline-offset-4 hover:text-[#E0C27D] whitespace-nowrap cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPreviewMode(false)}
+              className="font-semibold text-[#D4AF62] underline underline-offset-4 hover:text-[#E0C27D] whitespace-nowrap cursor-pointer"
+            >
+              {t.admin.exitPreviewBtn}
+            </button>
+          )}
         </div>
       </div>
 
