@@ -105,7 +105,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const seedWoodcut = INITIAL_APPS.find((a) => a.id === 'app-woodcut-pro');
     const synced = seedWoodcut
       ? stored.map((item) =>
-          item.id === 'app-woodcut-pro' && item.status === 'coming_soon' && !item.appUrl
+          item.id === 'app-woodcut-pro' &&
+          ((item.status === 'coming_soon' && !item.appUrl) ||
+            item.appUrl === 'https://woodcut-pro-2-0.ai.studio')
             ? { ...item, status: seedWoodcut.status, appUrl: seedWoodcut.appUrl }
             : item
         )

@@ -41,7 +41,17 @@ export const Footer: React.FC<FooterProps> = ({ onNavigateSection, onNavigateVie
                 <p className="font-display text-lg font-bold tracking-[0.06em] text-white">
                   {t.meta.siteTitle}
                 </p>
-                <p className="mt-1 text-xs text-[#95A6BC]">{t.meta.madeInIndia}</p>
+                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#95A6BC]">
+                  <span>{t.meta.madeInIndia}</span>
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-3.5 w-3.5 shrink-0 flex-col overflow-hidden rounded-full ring-1 ring-white/25"
+                  >
+                    <span className="h-1/3 w-full bg-[#FF9933]" />
+                    <span className="h-1/3 w-full bg-[#FFFFFF]" />
+                    <span className="h-1/3 w-full bg-[#138808]" />
+                  </span>
+                </p>
               </div>
             </div>
             <p className="mt-4 max-w-[38ch] text-sm leading-relaxed text-[#E2E8F0]">

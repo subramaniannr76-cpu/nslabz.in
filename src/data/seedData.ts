@@ -148,7 +148,7 @@ export const INITIAL_APPS: AppItem[] = [
         isConcept: true,
       },
     ],
-    appUrl: 'https://woodcut-pro-2-0.ai.studio',
+    appUrl: 'https://woodcut-pro-wheat.vercel.app/',
     downloadUrl: '',
     platforms: ['Web', 'Android (Planned)'],
     isChildFocused: false,

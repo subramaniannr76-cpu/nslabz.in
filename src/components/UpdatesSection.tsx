@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import { formatIsoDate } from '../lib/validation';
+import { getLocalizedUpdate } from '../i18n/updateTranslations';
 import type { UpdateCategory } from '../types';
 
 type FilterKey = 'all' | UpdateCategory;
@@ -82,6 +83,7 @@ export const UpdatesSection: React.FC = () => {
               const relatedApp = entry.relatedAppId
                 ? apps.find((a) => a.id === entry.relatedAppId)
                 : undefined;
+              const localized = getLocalizedUpdate(entry, language);
 
               return (
                 <article
@@ -107,7 +109,7 @@ export const UpdatesSection: React.FC = () => {
 
                   <div className="md:col-span-9">
                     <h3 className="font-display text-base font-semibold leading-snug text-[#071426] sm:text-lg">
-                      {entry.title}
+                      {localized.title}
                     </h3>
                     {(relatedApp || entry.version) && (
                       <p className="mt-0.5 text-xs text-[#607085]">
@@ -123,7 +125,7 @@ export const UpdatesSection: React.FC = () => {
                       </p>
                     )}
                     <p className="mt-1.5 max-w-[70ch] text-sm leading-relaxed text-[#46556B]">
-                      {entry.summary}
+                      {localized.summary}
                     </p>
                   </div>
                 </article>
