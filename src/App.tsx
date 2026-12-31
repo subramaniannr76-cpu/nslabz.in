@@ -1,207 +1,285 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
-import { StoreProvider } from './context/StoreContext';
-import type { FeedbackType, RouteView } from './types';
-import { Header } from './components/Header';
-import { HeroSection } from './components/HeroSection';
-import { AboutSection } from './components/AboutSection';
-import { CategoriesSection } from './components/CategoriesSection';
-import { AppsSection } from './components/AppsSection';
-import { UpdatesSection } from './components/UpdatesSection';
-import { FeedbackSection } from './components/FeedbackSection';
-import { ContactSection } from './components/ContactSection';
-import { LegalPages } from './components/LegalPages';
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AdSlot } from './components/AdSlot';
+import { FeedbackSection } from './components/FeedbackContact';
 import { Footer } from './components/Footer';
+import { Header } from './components/Header';
+import { HeroSlider } from './components/HeroSlider';
+import { LegalModal } from './components/LegalModal';
+import {
+  AppsSection,
+  CategoriesSection,
+  UpdatesSection,
+} from './components/Sections';
+import { SUPPORTED_LANGUAGES } from './config/site';
+import { INITIAL_APPS, INITIAL_UPDATES } from './data/initialData';
+import { getTranslations } from './data/translations';
+import { auth, testFirestoreConnection } from './lib/firebase';
+import {
+  fetchApprovedFeedback,
+  fetchAppsFromFirestore,
+  fetchUpdatesFromFirestore,
+  savePreferredLanguageIfSignedIn,
+  submitFeedbackToFirestore,
+} from './lib/firestoreService';
+import { StudioStore } from './lib/storage';
+import type {
+  AdConfig,
+  AppItem,
+  CategoryId,
+  FeedbackItem,
+  LanguageCode,
+  LegalDocType,
+  NavSectionId,
+  PublicFeedbackItem,
+  UpdateItem,
+} from './types/studio';
 
-const MAIN_SECTIONS = ['home', 'about', 'categories', 'apps', 'updates', 'feedback', 'contact'];
-
-function resolveHash(): { view: RouteView; section: string } {
-  const raw = window.location.hash.replace(/^#/, '').trim().toLowerCase();
-  if (raw === 'privacy') return { view: 'privacy', section: 'home' };
-  if (raw === 'terms') return { view: 'terms', section: 'home' };
-  if (raw === 'admin') return { view: 'admin', section: 'home' };
-  if (MAIN_SECTIONS.includes(raw)) return { view: 'main', section: raw };
-  return { view: 'main', section: 'home' };
+function isAdminEntryRequested(): boolean {
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  return hash === '#admin' || params.get('admin') === '1';
 }
 
-const AppShell: React.FC = () => {
-  const { t } = useLanguage();
-  const initial = resolveHash();
+function getPreselectedFeedbackAppId(): string {
+  const params = new URLSearchParams(window.location.search);
+  const appParams = params.getAll('app');
+  return appParams.length === 1 && appParams[0] === 'woodcut-pro-cnc'
+    ? 'woodcut-pro-cnc'
+    : 'general';
+}
 
-  const [activeView, setActiveView] = useState<RouteView>(initial.view);
-  const [activeSection, setActiveSection] = useState<string>(initial.section);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
-  const [feedbackPreset, setFeedbackPreset] = useState<{
-    appId: string;
-    type: FeedbackType;
-    nonce: number;
-  }>({ appId: '', type: 'review', nonce: 0 });
+export default function App() {
+  const [language, setLanguage] = useState<LanguageCode>(() => StudioStore.getLanguage());
+  const [activeSection, setActiveSection] = useState<NavSectionId>('home');
+  const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
+  const [feedbackAppId, setFeedbackAppId] = useState<string>(() => getPreselectedFeedbackAppId());
+  const [adminOpen, setAdminOpen] = useState<boolean>(() => isAdminEntryRequested());
+  const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
 
-  const scrollToElement = useCallback((sectionId: string) => {
-    window.requestAnimationFrame(() => {
-      if (sectionId === 'home') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      const el = document.getElementById(sectionId);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-  }, []);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
 
-  const navigateSection = useCallback(
-    (sectionId: string) => {
-      const switchingFromSubView = activeView !== 'main';
-      setActiveView('main');
-      setActiveSection(sectionId);
-      if (window.location.hash !== `#${sectionId}`) {
-        window.history.pushState(null, '', `#${sectionId}`);
-      }
-      if (switchingFromSubView) {
-        window.setTimeout(() => scrollToElement(sectionId), 40);
-      } else {
-        scrollToElement(sectionId);
-      }
-    },
-    [activeView, scrollToElement]
+  const [apps, setApps] = useState<AppItem[]>(INITIAL_APPS);
+  const [updates, setUpdates] = useState<UpdateItem[]>(INITIAL_UPDATES);
+  const [feedback, setFeedback] = useState<PublicFeedbackItem[]>([]);
+  const [adConfig, setAdConfig] = useState<AdConfig>(() => StudioStore.getAdConfig());
+
+  const t = useMemo(() => getTranslations(language), [language]);
+  const currentLangOption = useMemo(
+    () => SUPPORTED_LANGUAGES.find((item) => item.code === language) ?? SUPPORTED_LANGUAGES[0],
+    [language]
   );
+  const isRtl = currentLangOption.dir === 'rtl';
 
-  const navigateView = useCallback((view: RouteView) => {
-    setActiveView(view);
-    const targetHash = view === 'main' ? '#home' : `#${view}`;
-    if (window.location.hash !== targetHash) {
-      window.history.pushState(null, '', targetHash);
+  const refreshPublicData = useCallback(async () => {
+    const [cloudApps, cloudUpdates, cloudPublicFeedback] = await Promise.all([
+      fetchAppsFromFirestore(50),
+      fetchUpdatesFromFirestore(50),
+      fetchApprovedFeedback(25),
+    ]);
+    if (cloudApps && cloudApps.length > 0) {
+      setApps(cloudApps);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (cloudUpdates && cloudUpdates.length > 0) {
+      setUpdates(cloudUpdates);
+    }
+    // Strictly reads ONLY sanitized approved items from /publicFeedback (never private /feedback)
+    setFeedback(cloudPublicFeedback);
   }, []);
 
-  const handleExploreCategory = useCallback(
-    (categoryId: string) => {
-      setSelectedCategoryId(categoryId);
-      navigateSection('apps');
-    },
-    [navigateSection]
-  );
-
-  const handleStartFeedbackForApp = useCallback(
-    (appId: string, type: FeedbackType) => {
-      setFeedbackPreset((prev) => ({ appId, type, nonce: prev.nonce + 1 }));
-      navigateSection('feedback');
-    },
-    [navigateSection]
-  );
-
-  // Sync with browser back/forward navigation
+  // Auth readiness gate + startup Firestore connectivity check
   useEffect(() => {
-    const onHashChange = () => {
-      const next = resolveHash();
-      setActiveView(next.view);
-      setActiveSection(next.section);
-      if (next.view === 'main') {
-        window.setTimeout(() => scrollToElement(next.section), 30);
-      } else {
-        window.scrollTo({ top: 0 });
+    void testFirestoreConnection();
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Load public approved feedback and catalog once auth state initializes
+  useEffect(() => {
+    if (!authReady) return;
+    void refreshPublicData();
+  }, [authReady, refreshPublicData]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = currentLangOption.dir;
+    StudioStore.saveLanguage(language);
+    if (authUser?.emailVerified) {
+      void savePreferredLanguageIfSignedIn(language);
+    }
+  }, [language, currentLangOption.dir, authUser]);
+
+  // Private admin access via #admin hash, ?admin=1 query param, or Ctrl+Shift+A / Cmd+Shift+A
+  useEffect(() => {
+    const handleHashChange = () => {
+      if (isAdminEntryRequested()) {
+        setAdminOpen(true);
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, [scrollToElement]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isAKey = e.code === 'KeyA' || e.key.toLowerCase() === 'a';
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && isAKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        setAdminOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    };
+  }, []);
 
-  // Keep page document title aligned with active view
   useEffect(() => {
-    if (activeView === 'privacy') {
-      document.title = `${t.legal.privacyTitle} — NS LABZ`;
-    } else if (activeView === 'terms') {
-      document.title = `${t.legal.termsTitle} — NS LABZ`;
-    } else if (activeView === 'admin') {
-      document.title = `${t.admin.title} — NS LABZ`;
-    } else {
-      document.title = 'NS LABZ — Practical Digital Applications & Solutions';
-    }
-  }, [activeView, t]);
-
-  // Scroll-spy for active navigation underline on the primary view
-  useEffect(() => {
-    if (activeView !== 'main') return;
-    const elements = MAIN_SECTIONS.map((id) => document.getElementById(id)).filter(
-      (el): el is HTMLElement => el !== null
-    );
-    if (elements.length === 0) return;
-
+    const sections: NavSectionId[] = [
+      'home',
+      'categories',
+      'apps',
+      'updates',
+      'feedback',
+      'contact',
+    ];
     const observer = new IntersectionObserver(
       (entries) => {
         const visible = entries
           .filter((entry) => entry.isIntersecting)
           .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
         if (visible[0]?.target.id) {
-          setActiveSection(visible[0].target.id);
+          setActiveSection(visible[0].target.id as NavSectionId);
         }
       },
-      { rootMargin: '-25% 0px -60% 0px', threshold: [0.05, 0.25, 0.5] }
+      { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.35] }
     );
-
-    elements.forEach((el) => observer.observe(el));
+    sections.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
     return () => observer.disconnect();
-  }, [activeView]);
+  }, []);
+
+  const handleCloseAdmin = () => {
+    setAdminOpen(false);
+    if (window.location.hash.toLowerCase() === '#admin') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  const scrollToSection = (section: NavSectionId) => {
+    setActiveSection(section);
+    const el = document.getElementById(section);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleSelectCategory = (categoryId: CategoryId) => {
+    setSelectedCategory(categoryId);
+    scrollToSection('apps');
+  };
+
+  const handleGiveFeedbackForApp = (app: AppItem, _localizedName: string) => {
+    setFeedbackAppId(app.id);
+    scrollToSection('feedback');
+  };
+
+  const handleSubmitFeedback = async (
+    payload: Omit<FeedbackItem, 'id' | 'status' | 'createdAt'>
+  ): Promise<void> => {
+    await submitFeedbackToFirestore(payload);
+  };
+
+  const handleUpdateAdConfig = (next: AdConfig) => {
+    setAdConfig(next);
+    StudioStore.saveAdConfig(next);
+  };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#EDF1F7] text-[#0F1D30]">
+    <div className="min-h-screen bg-[#060d1b] text-slate-100" dir={currentLangOption.dir}>
       <Header
-        activeView={activeView}
+        t={t}
+        language={language}
+        onLanguageChange={setLanguage}
         activeSection={activeSection}
-        onNavigateSection={navigateSection}
-        onNavigateView={navigateView}
+        onNavigate={scrollToSection}
       />
 
-      <main className="flex-1">
-        {activeView === 'main' && (
-          <>
-            <HeroSection onNavigateSection={navigateSection} />
-            <AboutSection />
-            <CategoriesSection onExploreCategory={handleExploreCategory} />
-            <AppsSection
-              selectedCategoryId={selectedCategoryId}
-              onSelectCategory={setSelectedCategoryId}
-              onStartFeedbackForApp={handleStartFeedbackForApp}
-            />
-            <UpdatesSection />
-            <FeedbackSection
-              presetAppId={feedbackPreset.appId}
-              presetType={feedbackPreset.type}
-              presetNonce={feedbackPreset.nonce}
-            />
-            <ContactSection />
-          </>
-        )}
+      <main>
+        <HeroSlider
+          t={t}
+          isRtl={isRtl}
+          onExploreApps={() => scrollToSection('apps')}
+          onBrowseCategories={() => scrollToSection('categories')}
+          onSelectSlideCategory={handleSelectCategory}
+        />
 
-        {activeView === 'privacy' && (
-          <LegalPages mode="privacy" onBack={() => navigateSection('home')} />
-        )}
+        <CategoriesSection
+          t={t}
+          isRtl={isRtl}
+          apps={apps}
+          onSelectCategory={handleSelectCategory}
+        />
 
-        {activeView === 'terms' && (
-          <LegalPages mode="terms" onBack={() => navigateSection('home')} />
-        )}
+        <AppsSection
+          t={t}
+          apps={apps}
+          selectedCategory={selectedCategory}
+          onCategoryChange={setSelectedCategory}
+          onGiveFeedbackForApp={handleGiveFeedbackForApp}
+        />
 
-        {activeView === 'admin' && (
-          <AdminDashboard onBack={() => navigateSection('home')} />
-        )}
+        <AdSlot config={adConfig} slotKey="belowApps" />
+
+        <UpdatesSection t={t} updates={updates} />
+
+        <AdSlot config={adConfig} slotKey="belowUpdates" />
+
+        <FeedbackSection
+          t={t}
+          user={authUser}
+          apps={apps}
+          feedbackList={feedback}
+          preselectedAppId={feedbackAppId}
+          onSubmitFeedback={handleSubmitFeedback}
+        />
       </main>
 
-      <Footer onNavigateSection={navigateSection} onNavigateView={navigateView} />
+      <Footer
+        t={t}
+        onNavigate={scrollToSection}
+        onOpenLegal={(doc) => setLegalDoc(doc)}
+      />
+
+      <LegalModal
+        t={t}
+        docType={legalDoc}
+        onClose={() => setLegalDoc(null)}
+        onSelectDoc={(doc) => setLegalDoc(doc)}
+      />
+
+      <AdminDashboard
+        isOpen={adminOpen}
+        onClose={handleCloseAdmin}
+        t={t}
+        user={authUser}
+        authReady={authReady}
+        apps={apps}
+        updates={updates}
+        adConfig={adConfig}
+        onRefreshPublicData={refreshPublicData}
+        onUpdateAdConfig={handleUpdateAdConfig}
+      />
     </div>
   );
-};
-
-export function App() {
-  return (
-    <LanguageProvider>
-      <StoreProvider>
-        <AppShell />
-      </StoreProvider>
-    </LanguageProvider>
-  );
 }
-
-export default App;

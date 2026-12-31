@@ -1,7 +1,25 @@
-import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
-import { AUTHORIZED_ADMIN_EMAIL, isFirebaseConfigured } from './firebaseConfig';
+import { getApp, getApps, initializeApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+
+/**
+ * Isolated Firebase initialization using the newly provisioned project config.
+ * Explicitly passes `firestoreDatabaseId` (never relies on the `(default)` DB).
+ */
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const FIREBASE_META = {
+  projectId: firebaseConfig.projectId,
+  databaseId: firebaseConfig.firestoreDatabaseId,
+  authDomain: firebaseConfig.authDomain,
+} as const;
 
 export enum OperationType {
   CREATE = 'create',
@@ -17,89 +35,58 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string;
+    userId?: string | null;
     email?: string | null;
-    emailVerified?: boolean;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
   };
 }
 
-export interface FirebaseServices {
-  app: FirebaseApp;
-  auth: Auth;
-  db: Firestore;
-}
-
-let cachedServices: FirebaseServices | null = null;
-
-/**
- * Initializes Firebase Auth & Firestore lazily from VITE_FIREBASE_* environment
- * variables (matching .env.example). Returns null safely when env vars are not
- * configured so local preview mode continues working without errors.
- */
-export function getFirebaseServices(): FirebaseServices | null {
-  if (!isFirebaseConfigured()) {
-    return null;
-  }
-  if (cachedServices) {
-    return cachedServices;
-  }
-
-  const env = import.meta.env as Record<string, string | undefined>;
-  const config = {
-    apiKey: env.VITE_FIREBASE_API_KEY?.trim(),
-    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN?.trim(),
-    projectId: env.VITE_FIREBASE_PROJECT_ID?.trim(),
-    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET?.trim(),
-    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim(),
-    appId: env.VITE_FIREBASE_APP_ID?.trim(),
-  };
-
-  const app = getApps().length > 0 ? getApp() : initializeApp(config);
-  const auth = getAuth(app);
-  const databaseId =
-    env.VITE_FIREBASE_DATABASE_ID?.trim() ||
-    'ai-studio-woodcutpro20-58742738-3899-4fbf-b2ed-ea38933fe993';
-  const db = getFirestore(app, databaseId);
-
-  cachedServices = { app, auth, db };
-  return cachedServices;
-}
-
-export function isVerifiedAdminEmail(email: string | null | undefined, emailVerified: boolean): boolean {
-  if (!email || !emailVerified) return false;
-  return email.trim().toLowerCase() === AUTHORIZED_ADMIN_EMAIL.trim().toLowerCase();
-}
-
-export function logFirestoreError(
+export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): FirestoreErrorInfo {
-  const currentUser = cachedServices?.auth.currentUser;
-  const info: FirestoreErrorInfo = {
+): never {
+  const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) ?? [],
+    },
     operationType,
     path,
-    authInfo: {
-      userId: currentUser?.uid,
-      email: currentUser?.email,
-      emailVerified: currentUser?.emailVerified,
-    },
   };
-  console.error('Firestore Error:', JSON.stringify(info));
-  return info;
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
 }
 
-/**
- * Strips keys with undefined values before writing to Firestore,
- * since Firestore rejects undefined property values.
- */
-export function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
-  const cleaned: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      cleaned[key] = value;
+export async function testFirestoreConnection(): Promise<'connected' | 'offline' | 'denied'> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return 'connected';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+      return 'offline';
     }
+    if (message.toLowerCase().includes('permission') || message.includes('PERMISSION_DENIED')) {
+      // Expected under global deny-all rules; confirms server is reachable
+      return 'denied';
+    }
+    return 'offline';
   }
-  return cleaned;
 }

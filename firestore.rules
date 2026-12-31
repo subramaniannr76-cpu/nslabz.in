@@ -1,78 +1,227 @@
 rules_version = '2';
-
-// NS LABZ — Prepared Cloud Firestore Security Rules
-// Deploy this file only after creating your Firebase project, enabling an
-// authentication provider (such as Google Sign-In or Email Link/Password),
-// verifying the administrator email (nslabz.india@gmail.com), and setting up Firestore.
-
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global safety net: deny all access unless explicitly permitted below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
 
     function isSignedIn() {
       return request.auth != null;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Strictly restrict admin authority to the two verified official emails ONLY
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email in [
+          'subramanian.nr76@gmail.com',
+          'nslabz.india@gmail.com'
+        ];
+    }
+
     function isAdmin() {
-      return isSignedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email == 'nslabz.india@gmail.com';
+      return isBootstrappedAdmin();
     }
 
-    function isValidNonEmptyString(val, maxLen) {
-      return val is string && val.size() > 0 && val.size() <= maxLen;
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
     }
 
-    // Publicly readable application catalog; only the verified admin can modify it.
+    // Synchronized with src/types/studio.ts AppItem (no obsolete required `image` field)
+    function isValidApp(data) {
+      return data.keys().hasAll(['name', 'description', 'categoryId', 'url', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'description', 'categoryId', 'url', 'status', 'version', 'iconKey', 'isCustom', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+        data.categoryId is string && data.categoryId in ['kids-learning', 'smart-systems', 'woodcut-cnc', 'everyday-utility', 'room-planner'] &&
+        data.url is string && data.url.size() > 0 && data.url.size() <= 500 && data.url.matches('^(https://|http://|/|#).*') && !data.url.matches('^//.*') &&
+        data.status is string && data.status in ['live', 'beta', 'in_development', 'planned'] &&
+        (!('version' in data) || (data.version is string && data.version.size() <= 24)) &&
+        (!('iconKey' in data) || (data.iconKey is string && data.iconKey in ['woodcut', 'room', 'kids', 'family', 'electronics', 'default'])) &&
+        (!('isCustom' in data) || data.isCustom is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Synchronized with src/types/studio.ts UpdateItem
+    function isValidUpdate(data) {
+      return data.keys().hasAll(['title', 'summary', 'category', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'summary', 'category', 'date', 'isCustom', 'createdAt']) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 1500 &&
+        data.category is string && data.category in ['release', 'platform', 'roadmap'] &&
+        (!('date' in data) || (data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$'))) &&
+        (!('isCustom' in data) || data.isCustom is bool) &&
+        data.createdAt is timestamp;
+    }
+
+    // Public feedback documents MUST exclude authorEmail (PII isolation)
+    // Allows unauthenticated public create with strict schema, non-empty checks, and bounds
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['appId', 'appName', 'authorName', 'type', 'rating', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['appId', 'appName', 'authorUid', 'authorName', 'type', 'rating', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.appId is string && data.appId.size() > 0 && data.appId.size() <= 128 && data.appId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.appName is string && data.appName.size() >= 2 && data.appName.size() <= 120 && !data.appName.matches('^\\s*$') &&
+        (!('authorUid' in data) || (data.authorUid is string && data.authorUid.size() > 0 && data.authorUid.size() <= 128 && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$'))) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 && !data.authorName.matches('^\\s*$') &&
+        data.type is string && data.type in ['feedback', 'idea', 'bug'] &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 1000 && !data.message.matches('^\\s*$') &&
+        data.status is string && data.status in ['pending', 'approved', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Strictly minimized public approved-feedback projection (Option A: 5 fields ONLY).
+    // NEVER allows authorName, type, authorEmail, authorUid, status, or admin fields.
+    function isValidPublicFeedback(data) {
+      return data.keys().hasAll(['appId', 'appName', 'rating', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['appId', 'appName', 'rating', 'message', 'createdAt']) &&
+        data.appId is string && data.appId.size() > 0 && data.appId.size() <= 128 && data.appId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.appName is string && data.appName.size() >= 2 && data.appName.size() <= 120 && !data.appName.matches('^\\s*$') &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 1000 && !data.message.matches('^\\s*$') &&
+        data.createdAt is timestamp;
+    }
+
+    // Verifies the private /feedback/{feedbackId} doc exists after the current atomic write/batch
+    // with status == 'approved' and exact field-for-field parity.
+    function matchesApprovedPrivateFeedback(feedbackId, data) {
+      return existsAfter(/databases/$(database)/documents/feedback/$(feedbackId)) &&
+        getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.status == 'approved' &&
+        data.appId == getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.appId &&
+        data.appName == getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.appName &&
+        data.rating == getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.rating &&
+        data.message == getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.message &&
+        data.createdAt == getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.createdAt;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'preferredLanguage', 'updatedAt']) &&
+        data.uid == userId &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 160 &&
+        (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 10)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['role', 'createdAt']) &&
+        data.keys().hasOnly(['role', 'createdAt']) &&
+        data.role is string && data.role in ['admin', 'super_admin'] &&
+        data.createdAt is timestamp;
+    }
+
+    // Public catalog of NS labz.in applications
     match /apps/{appId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow get: if isValidId(appId);
+      allow list: if resource.data.status in ['live', 'beta', 'in_development', 'planned'] || isAdmin();
+      allow create: if isAdmin() && isValidId(appId) && isValidApp(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(appId) && isValidApp(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'categoryId', 'url', 'status', 'version', 'iconKey', 'isCustom', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(appId);
     }
 
-    // Publicly readable application categories; only the verified admin can modify them.
-    match /categories/{categoryId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
-    }
-
-    // Publicly readable updates & announcements; only the verified admin can publish/edit.
+    // Public studio updates and release notes
     match /updates/{updateId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow get: if isValidId(updateId);
+      allow list: if resource.data.category in ['release', 'platform', 'roadmap'] || isAdmin();
+      allow create: if isAdmin() && isValidId(updateId) && isValidUpdate(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(updateId) && isValidUpdate(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'category', 'date', 'isCustom']);
+      allow delete: if isAdmin() && isValidId(updateId);
     }
 
-    // Feedback submissions (reviews, bug reports, suggestions, general).
-    // Public users may only create entries locked to status == 'pending'.
-    // Private contact emails and non-approved submissions are readable strictly by the admin.
+    // Public feedback: anyone can submit valid pending feedback (no login required);
+    // ONLY the two verified official admins can read (get/list), update, or delete feedback.
     match /feedback/{feedbackId} {
-      allow create: if request.resource.data.status == 'pending'
-        && request.resource.data.type in ['review', 'bug', 'suggestion', 'general']
-        && isValidNonEmptyString(request.resource.data.message, 4000)
-        && (!request.resource.data.isChildFocused || request.resource.data.guardianConfirmed == true);
-
-      allow read, update, delete: if isAdmin();
+      allow get: if isAdmin() && isValidId(feedbackId);
+      allow list: if isAdmin();
+      allow create: if isValidId(feedbackId) &&
+        isValidFeedback(incoming()) &&
+        (!('authorUid' in incoming()) || (isSignedIn() && incoming().authorUid == request.auth.uid)) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().appId in ['general', 'woodcut-pro-cnc', 'room-planner-3d', 'kids-math-shapes', 'early-play-blocks', 'electronics-utility-hub'] ||
+          exists(/databases/$(database)/documents/apps/$(incoming().appId)));
+      allow update: if isAdmin() &&
+        isValidId(feedbackId) &&
+        isValidFeedback(incoming()) &&
+        ((!('authorUid' in existing()) && !('authorUid' in incoming())) ||
+          (('authorUid' in existing()) && ('authorUid' in incoming()) && incoming().authorUid == existing().authorUid)) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        (incoming().status == 'approved' || !existsAfter(/databases/$(database)/documents/publicFeedback/$(feedbackId)));
+      allow delete: if isAdmin() &&
+        isValidId(feedbackId) &&
+        !existsAfter(/databases/$(database)/documents/publicFeedback/$(feedbackId));
     }
 
-    // Separate public projection written exclusively by the admin upon approving an app review.
-    // Prevents leaking optional reviewer email addresses to public clients.
-    match /published_reviews/{reviewId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
+    // Public read-only projection of administrator-approved feedback (Option A: 5 fields only).
+    // Public visitors can ONLY read; ONLY the two verified official admins can write/delete,
+    // and every create/update must atomically match an approved private /feedback/{feedbackId} record.
+    match /publicFeedback/{feedbackId} {
+      allow get: if isValidId(feedbackId);
+      allow list: if resource.data.rating in [1, 2, 3, 4, 5];
+      allow create, update: if isAdmin() &&
+        isValidId(feedbackId) &&
+        isValidPublicFeedback(incoming()) &&
+        matchesApprovedPrivateFeedback(feedbackId, incoming());
+      allow delete: if isAdmin() && isValidId(feedbackId);
     }
 
-    // Contact form inquiries — write-only for visitors, read/manage strictly by the admin.
-    match /contact_messages/{messageId} {
-      allow create: if request.resource.data.status == 'new'
-        && isValidNonEmptyString(request.resource.data.name, 120)
-        && isValidNonEmptyString(request.resource.data.email, 180)
-        && isValidNonEmptyString(request.resource.data.subject, 200)
-        && isValidNonEmptyString(request.resource.data.message, 4000);
-
-      allow read, update, delete: if isAdmin();
+    // Isolated PII user records
+    match /users/{userId}/private/info {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // Deny everything else by default.
-    match /{document=**} {
-      allow read, write: if false;
+    // Admin registry — strictly managed by the two verified official admins with schema validation
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin() && isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin() && isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
     }
   }
 }
