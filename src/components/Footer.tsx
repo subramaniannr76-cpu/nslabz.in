@@ -1,227 +1,164 @@
-import React from 'react';
-import { ArrowUp } from 'lucide-react';
-import { useLanguage } from '../i18n/LanguageContext';
-import { useStore } from '../context/StoreContext';
-import { OFFICIAL_EMBLEM_IMAGE_PATH } from '../data/seedData';
-import { OFFICIAL_EMAIL } from '../lib/firebaseConfig';
-import type { RouteView } from '../types';
-import { EmblemPlaceholder } from './EmblemPlaceholder';
+import { Mail } from 'lucide-react';
+import { SITE_CONFIG } from '../config/site';
+import type { LegalDocType, NavSectionId, StudioTranslations } from '../types/studio';
+import { BrandLogo } from './BrandLogo';
 
 interface FooterProps {
-  onNavigateSection: (sectionId: string) => void;
-  onNavigateView: (view: RouteView) => void;
+  t: StudioTranslations;
+  onNavigate: (section: NavSectionId) => void;
+  onOpenLegal: (doc: LegalDocType) => void;
 }
 
-function renderTricolorMadeInIndia(text: string): React.ReactNode {
-  const match = text.match(/^(Made)(\s+)(in)(\s+)(India\.?)$/i);
-  if (match) {
-    return (
-      <>
-        <span className="text-[#FF9933]">{match[1]}</span>
-        {match[2]}
-        <span className="text-[#FFFFFF]">{match[3]}</span>
-        {match[4]}
-        <span className="text-[#138808]">{match[5]}</span>
-      </>
-    );
-  }
-  const parts = text.split(/(\s+)/);
-  const wordCount = parts.filter((p) => p.trim().length > 0).length;
-  if (wordCount >= 3) {
-    let idx = 0;
-    return parts.map((part, i) => {
-      if (!part.trim()) return part;
-      const color =
-        idx === 0
-          ? 'text-[#FF9933]'
-          : idx === wordCount - 1
-            ? 'text-[#138808]'
-            : 'text-[#FFFFFF]';
-      idx++;
-      return (
-        <span key={i} className={color}>
-          {part}
-        </span>
-      );
-    });
-  }
-  if (wordCount === 2) {
-    let idx = 0;
-    return parts.map((part, i) => {
-      if (!part.trim()) return part;
-      const color = idx === 0 ? 'text-[#FF9933]' : 'text-[#138808]';
-      idx++;
-      return (
-        <span key={i} className={color}>
-          {part}
-        </span>
-      );
-    });
-  }
-  return <span className="text-[#FF9933]">{text}</span>;
-}
-
-export const Footer: React.FC<FooterProps> = ({ onNavigateSection, onNavigateView }) => {
-  const { t } = useLanguage();
-  const { emblemPreviewUrl, categories, apps } = useStore();
-  const hasOfficialEmblem = Boolean(emblemPreviewUrl || OFFICIAL_EMBLEM_IMAGE_PATH);
-  const hasPublishedCategories = categories.some((cat) =>
-    apps.some((app) => app.categoryId === cat.id && app.status === 'released')
-  );
-
-  const navItems = [
-    { id: 'home', label: t.nav.home },
-    { id: 'about', label: t.nav.about },
-    ...(hasPublishedCategories ? [{ id: 'categories', label: t.nav.categories }] : []),
-    { id: 'apps', label: t.nav.apps },
-    { id: 'updates', label: t.nav.updates },
-    { id: 'feedback', label: t.nav.feedback },
-  ];
-
+function MadeInIndiaBadge({ label }: { label: string }) {
   return (
-    <footer className="border-t border-[#163055] bg-[#071426] text-[#CBD5E1]">
-      <div className="mx-auto max-w-[1200px] px-4 py-14 sm:px-6 lg:py-16">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
-          {/* Brand identity + official golden emblem */}
-          <div className="md:col-span-5">
-            <div className="flex flex-col items-start gap-4">
-              <EmblemPlaceholder size="footer" />
-              <div>
-                <p className="font-display text-lg font-bold tracking-[0.06em] text-white">
-                  NS labz.in
-                </p>
-                <p className="mt-1 text-xs font-medium">
-                  {renderTricolorMadeInIndia(t.meta.madeInIndia)}
-                </p>
-              </div>
+    <span className="inline-flex items-center gap-2 text-xs font-medium text-slate-300">
+      <span
+        aria-hidden="true"
+        className="inline-flex h-2 w-5 overflow-hidden rounded-[2px] border border-slate-600/60"
+      >
+        <span className="h-full w-1/3 bg-[#FF9933]" />
+        <span className="h-full w-1/3 bg-white" />
+        <span className="h-full w-1/3 bg-[#138808]" />
+      </span>
+      <span>{label}</span>
+    </span>
+  );
+}
+
+export function Footer({ t, onNavigate, onOpenLegal }: FooterProps) {
+  return (
+    <footer className="border-t border-slate-800/80 bg-[#040914]">
+      <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8">
+        <div className="grid gap-8 md:grid-cols-3">
+          {/* Column 1: Brand, tagline, single Made in India badge */}
+          <div className="space-y-3">
+            <a
+              href="#home"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('home');
+              }}
+              className="inline-block rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2dd4bf]"
+              aria-label={`${SITE_CONFIG.brandName} — ${t.nav.home}`}
+            >
+              <BrandLogo size="footer" />
+            </a>
+            <div>
+              <p className="text-sm font-bold text-white">{SITE_CONFIG.brandName}</p>
+              <p className="mt-1 text-xs text-slate-400">{t.footer.tagline}</p>
             </div>
-            <p className="mt-4 max-w-[38ch] text-sm leading-relaxed text-[#E2E8F0]">
-              “{t.meta.tagline}”
-            </p>
-            {!hasOfficialEmblem && (
-              <p className="mt-3 text-xs text-[#8FA2B8]">{t.emblem.reservedHint}</p>
-            )}
+            <div>
+              <MadeInIndiaBadge label={t.footer.madeInIndia} />
+            </div>
           </div>
 
-          {/* Site navigation mirror */}
-          <div className="md:col-span-3">
-            <h2 className="font-display text-sm font-semibold text-white">
-              {t.footer.navigationHeading}
-            </h2>
-            <ul className="mt-4 space-y-2.5 text-sm">
-              {navItems.map((item) => (
-                <li key={item.id}>
-                  <a
-                    href={`#${item.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onNavigateSection(item.id);
-                    }}
-                    className="text-[#B8C5D6] transition-colors duration-150 hover:text-[#D4AF62]"
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              ))}
+          {/* Column 2: Explore & Legal Links */}
+          <div>
+            <h3 className="text-xs font-semibold tracking-wide text-[#e8c468]">
+              {t.footer.exploreHeading}
+            </h3>
+            <ul className="mt-3 space-y-2 text-sm">
+              <li>
+                <a
+                  href="#home"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('home');
+                  }}
+                  className="text-slate-300 transition-colors hover:text-[#2dd4bf]"
+                >
+                  {t.nav.home}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#categories"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('categories');
+                  }}
+                  className="text-slate-300 transition-colors hover:text-[#2dd4bf]"
+                >
+                  {t.nav.categories}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#apps"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('apps');
+                  }}
+                  className="text-slate-300 transition-colors hover:text-[#2dd4bf]"
+                >
+                  {t.footer.appsAndTools}
+                </a>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="text-slate-300 transition-colors hover:text-[#2dd4bf]"
+                >
+                  {t.footer.privacyPolicy}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('terms')}
+                  className="text-slate-300 transition-colors hover:text-[#2dd4bf]"
+                >
+                  {t.footer.termsConditions}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('disclaimer')}
+                  className="text-slate-300 transition-colors hover:text-[#2dd4bf]"
+                >
+                  {t.footer.disclaimer}
+                </button>
+              </li>
             </ul>
           </div>
 
-          {/* Legal links & direct contact */}
-          <div className="md:col-span-4">
-            <h2 className="font-display text-sm font-semibold text-white">
-              {t.footer.legalHeading}
-            </h2>
-            <ul className="mt-4 space-y-2.5 text-sm">
-              <li>
+          {/* Column 3: Contact & Developer Credit (no public Admin button, no duplicate badge) */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold tracking-wide text-[#e8c468]">
+              {t.footer.contactHeading}
+            </h3>
+            <div className="space-y-2.5 text-sm">
+              <div>
                 <a
-                  href="#privacy"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigateView('privacy');
-                  }}
-                  className="text-[#B8C5D6] transition-colors duration-150 hover:text-[#D4AF62]"
+                  href={`mailto:${SITE_CONFIG.email}`}
+                  className="inline-flex items-center gap-2 font-medium text-slate-200 transition-colors hover:text-[#e8c468]"
                 >
-                  {t.nav.privacy}
+                  <Mail className="h-4 w-4 shrink-0 text-[#2dd4bf]" aria-hidden="true" />
+                  <span className="break-all">{SITE_CONFIG.email}</span>
                 </a>
-              </li>
-              <li>
-                <a
-                  href="#terms"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigateView('terms');
-                  }}
-                  className="text-[#B8C5D6] transition-colors duration-150 hover:text-[#D4AF62]"
-                >
-                  {t.nav.terms}
-                </a>
-              </li>
-              <li>
-                <a
-                  href="#contact"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigateSection('contact');
-                  }}
-                  className="text-[#B8C5D6] transition-colors duration-150 hover:text-[#D4AF62]"
-                >
-                  {t.nav.contact}
-                </a>
-              </li>
-              <li>
-                <a
-                  href="#admin"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigateView('admin');
-                  }}
-                  className="text-[#B8C5D6] transition-colors duration-150 hover:text-[#D4AF62]"
-                >
-                  {t.footer.adminLink}
-                </a>
-              </li>
-            </ul>
-
-            <div className="mt-6 border-t border-[#163055] pt-4">
-              <p className="text-xs text-[#95A6BC]">{t.footer.emailHeading}</p>
-              <a
-                href={`mailto:${OFFICIAL_EMAIL}`}
-                className="mt-1 inline-block font-mono text-sm text-[#D4AF62] transition-colors hover:text-[#E0C27D]"
-              >
-                {OFFICIAL_EMAIL}
-              </a>
-              <p className="mt-1.5 text-sm font-medium tracking-[0.01em] text-white">
-                Dev: Subramanian NR
-              </p>
-              <a
-                href="#home"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigateSection('home');
-                }}
-                className="mt-2 inline-block text-xs font-medium text-[#CBD5E1] underline decoration-[#D4AF62]/60 underline-offset-4 transition-colors hover:text-[#D4AF62]"
-              >
-                Visit NS Labz.in Website
-              </a>
+              </div>
+              <p className="text-xs text-slate-400">{t.footer.developerCredit}</p>
             </div>
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-[#163055] pt-6 text-xs text-[#95A6BC] sm:flex-row sm:items-center">
-          <p>
-            {t.meta.copyright}{' '}
-            <span className="ms-1 font-medium">{renderTricolorMadeInIndia(t.meta.madeInIndia)}</span>
-          </p>
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-[#CBD5E1] transition-colors hover:text-[#D4AF62] cursor-pointer"
-          >
-            <span>{t.footer.backToTop}</span>
-            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+        <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-slate-800/80 pt-5 text-xs text-slate-500 sm:flex-row sm:items-center">
+          <p>{t.footer.copyright}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onOpenLegal('cookies')}
+              className="hover:text-slate-300"
+            >
+              {t.footer.cookieNotice}
+            </button>
+            <span aria-hidden="true">·</span>
+            <span>{SITE_CONFIG.domain}</span>
+          </div>
         </div>
       </div>
     </footer>
   );
-};
+}

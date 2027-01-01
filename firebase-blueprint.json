@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "AppItem": {
+      "title": "AppItem",
+      "description": "Catalog record for an NS labz.in web or mobile application.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "categoryId": {
+          "type": "string",
+          "enum": ["kids-learning", "smart-systems", "woodcut-cnc", "everyday-utility", "room-planner"]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^(https://|http://|/(?!/)|#)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "beta", "in_development", "planned"]
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": ["woodcut", "room", "kids", "family", "electronics", "default"]
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "description", "categoryId", "url", "status", "createdAt", "updatedAt"]
+    },
+    "UpdateItem": {
+      "title": "UpdateItem",
+      "description": "Published studio release note or roadmap update.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["release", "platform", "roadmap"]
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "summary", "category", "createdAt"]
+    },
+    "FeedbackItem": {
+      "title": "FeedbackItem",
+      "description": "User feedback, feature idea, or bug report tied to a specific NS labz.in app (authorEmail excluded from public docs).",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "appName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["feedback", "idea", "bug"]
+        },
+        "rating": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["appId", "appName", "authorName", "type", "rating", "message", "status", "createdAt", "updatedAt"]
+    },
+    "PublicFeedbackItem": {
+      "title": "PublicFeedbackItem",
+      "description": "Strictly minimized public projection of administrator-approved feedback (Option A: 5 fields only; zero authorName, type, authorEmail, authorUid, or admin data).",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "appName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "rating": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["appId", "appName", "rating", "message", "createdAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII document accessible strictly to the owning user or verified admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin role marker document schema-validated and strictly managed by the two verified official admins (subramanian.nr76@gmail.com, nslabz.india@gmail.com); admin authority in rules is locked exclusively to those two verified emails.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin", "super_admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/apps/{appId}": {
+      "schema": { "$ref": "AppItem" },
+      "description": "Publicly readable app catalog; verified admin-only create, update, and delete."
+    },
+    "/updates/{updateId}": {
+      "schema": { "$ref": "UpdateItem" },
+      "description": "Publicly readable studio updates; verified admin-only create, update, and delete."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "FeedbackItem" },
+      "description": "Public visitors can submit validated pending feedback without login (no authorEmail PII); ONLY the two verified official admins can get, list, update, or delete feedback."
+    },
+    "/publicFeedback/{feedbackId}": {
+      "schema": { "$ref": "PublicFeedbackItem" },
+      "description": "Publicly readable read-only projection of approved feedback (5 fields only). Writable solely by the two verified official admins when the corresponding /feedback/{feedbackId} document exists after the transaction with status == 'approved' and matching field values."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "UserPrivate" },
+      "description": "Private user PII strictly isolated to owner or verified admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Role-based access registry readable only by the user checking own status or the two verified bootstrapped admins."
+    }
+  }
+}

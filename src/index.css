@@ -1,61 +1,80 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-950: #040c18;
-  --color-navy-900: #071426;
-  --color-navy-800: #0c1f3a;
-  --color-navy-700: #163055;
-  --color-navy-600: #244470;
-  --color-gold-400: #e0c27d;
-  --color-gold-500: #d4af62;
-  --color-gold-600: #b28c3d;
-  --color-gold-700: #856522;
-  --color-surface-50: #f5f6f8;
-  --color-surface-100: #eceff3;
-  --color-border-light: #dce1e8;
-  --color-ink-900: #0f1d30;
-  --color-ink-700: #334257;
-  --color-ink-600: #46556b;
-  --color-ink-500: #607085;
-
-  --font-display: "Plus Jakarta Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
-  --font-sans: "DM Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
+  --color-navy-950: #040914;
+  --color-navy-900: #060d1b;
+  --color-navy-850: #0a1426;
+  --color-navy-800: #0f1d36;
+  --color-navy-700: #172b4d;
+  --color-gold-300: #f3d789;
+  --color-gold-400: #e8c468;
+  --color-gold-500: #d4a843;
+  --color-gold-600: #b2872a;
+  --color-teal-300: #5eead4;
+  --color-teal-400: #2dd4bf;
+  --color-teal-500: #14b8a6;
+  --color-teal-600: #0d9488;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", "Noto Sans Malayalam", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
+    color-scheme: dark;
+    background-color: #060d1b;
+    color: #f1f5f9;
     font-family: var(--font-sans);
-    color: var(--color-ink-900);
-    background-color: #edf1f7;
   }
 
-  h1, h2, h3, h4 {
-    font-family: var(--font-display);
+  [dir="rtl"] {
+    font-family: "Noto Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
   }
 
-  [id] {
-    scroll-margin-top: 4.75rem;
+  :lang(ml) {
+    font-family: "Noto Sans Malayalam", "Plus Jakarta Sans", system-ui, sans-serif;
   }
 
-  :focus-visible {
-    outline: 2px solid #d4af62;
-    outline-offset: 2px;
+  :lang(hi) {
+    font-family: "Noto Sans Devanagari", "Plus Jakarta Sans", system-ui, sans-serif;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  button, a, select, input, textarea {
+    outline-color: #2dd4bf;
   }
 }
 
-.text-balance {
-  text-wrap: balance;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ns-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-ns-fade {
+  animation: ns-fade-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-ns-fade {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }
