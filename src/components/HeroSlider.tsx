@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { HERO_SLIDES, OFFICIAL_ASSETS, SITE_CONFIG } from '../config/site';
+import { HERO_SLIDES, HERO_SLIDE_MEDIA, OFFICIAL_ASSETS, SITE_CONFIG } from '../config/site';
 import type { CategoryId, StudioTranslations } from '../types/studio';
 
 interface HeroSliderProps {
@@ -18,6 +18,9 @@ export function HeroSlider({
   onBrowseCategories,
 }: HeroSliderProps) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [loadedIndices, setLoadedIndices] = useState<number[]>(() =>
+    HERO_SLIDES.length > 1 ? [0, 1] : [0]
+  );
   const total = HERO_SLIDES.length;
 
   useEffect(() => {
@@ -29,6 +32,13 @@ export function HeroSlider({
 
   const nextIndex = (activeIndex + 1) % total;
 
+  useEffect(() => {
+    setLoadedIndices((prev) => {
+      const next = prev.includes(activeIndex) ? prev : [...prev, activeIndex];
+      return next.includes(nextIndex) ? next : [...next, nextIndex];
+    });
+  }, [activeIndex, nextIndex]);
+
   return (
     <section
       id="home"
@@ -39,7 +49,9 @@ export function HeroSlider({
       <div className="absolute inset-0 z-0" aria-live="off">
         {HERO_SLIDES.map((slide, idx) => {
           const isActive = idx === activeIndex;
-          const shouldEagerLoad = idx === 0 || isActive || idx === nextIndex;
+          const shouldRenderMedia =
+            idx === 0 || isActive || idx === nextIndex || loadedIndices.includes(idx);
+          const media = HERO_SLIDE_MEDIA[slide.id];
           // Workspace photo (a1) contains thin top/bottom letterbox strips; subtle scale crops them cleanly
           const cropClass =
             slide.image === OFFICIAL_ASSETS.slide1Workspace ? 'scale-[1.12]' : '';
@@ -51,15 +63,24 @@ export function HeroSlider({
                 isActive ? 'opacity-100' : 'pointer-events-none opacity-0'
               }`}
             >
-              <img
-                src={slide.image}
-                alt={t.hero.slideAlts[slide.categoryId] ?? slide.alt}
-                className={`h-full w-full object-cover object-center ${cropClass}`}
-                referrerPolicy="no-referrer"
-                loading={shouldEagerLoad ? 'eager' : 'lazy'}
-                decoding={idx === 0 ? 'sync' : 'async'}
-                fetchPriority={idx === 0 ? 'high' : 'auto'}
-              />
+              {shouldRenderMedia && (
+                <picture className="block h-full w-full">
+                  {media && (
+                    <source type="image/webp" srcSet={media.srcSet} sizes={media.sizes} />
+                  )}
+                  <img
+                    src={slide.image}
+                    alt={t.hero.slideAlts[slide.categoryId] ?? slide.alt}
+                    width={media?.width}
+                    height={media?.height}
+                    className={`h-full w-full object-cover object-center ${cropClass}`}
+                    referrerPolicy="no-referrer"
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    decoding={idx === 0 ? 'sync' : 'async'}
+                    fetchPriority={idx === 0 ? 'high' : 'low'}
+                  />
+                </picture>
+              )}
             </div>
           );
         })}
