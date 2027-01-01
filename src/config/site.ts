@@ -67,6 +67,58 @@ export const HERO_SLIDES: HeroSlide[] = [
   },
 ];
 
+/**
+ * Responsive WebP variants for the 6 active hero slides (exact aspect ratio preserved).
+ * Original PNGs in HERO_SLIDES remain untouched as safe <picture> fallbacks.
+ */
+export const HERO_SLIDE_MEDIA: Record<
+  string,
+  { srcSet: string; sizes: string; width: number; height: number }
+> = {
+  'slide-1': {
+    srcSet:
+      '/assets/aistudio/a2_5016cb70-opt-768w.webp 768w, /assets/aistudio/a2_5016cb70-opt-1024w.webp 1024w, /assets/aistudio/a2_5016cb70-opt-1344w.webp 1344w',
+    sizes: '100vw',
+    width: 1344,
+    height: 756,
+  },
+  'slide-2': {
+    srcSet:
+      '/assets/aistudio/a15_8b94dc77-opt-768w.webp 768w, /assets/aistudio/a15_8b94dc77-opt-1024w.webp 1024w, /assets/aistudio/a15_8b94dc77-opt-1228w.webp 1228w',
+    sizes: '100vw',
+    width: 1228,
+    height: 691,
+  },
+  'slide-3': {
+    srcSet:
+      '/assets/aistudio/a14_f3677fc7-opt-768w.webp 768w, /assets/aistudio/a14_f3677fc7-opt-1024w.webp 1024w, /assets/aistudio/a14_f3677fc7-opt-1228w.webp 1228w',
+    sizes: '100vw',
+    width: 1228,
+    height: 691,
+  },
+  'slide-4': {
+    srcSet:
+      '/assets/aistudio/a3_c5fab62c-opt-768w.webp 768w, /assets/aistudio/a3_c5fab62c-opt-1024w.webp 1024w, /assets/aistudio/a3_c5fab62c-opt-1344w.webp 1344w',
+    sizes: '100vw',
+    width: 1344,
+    height: 756,
+  },
+  'slide-5': {
+    srcSet:
+      '/assets/aistudio/a5_511b1dba-opt-768w.webp 768w, /assets/aistudio/a5_511b1dba-opt-1024w.webp 1024w, /assets/aistudio/a5_511b1dba-opt-1344w.webp 1344w',
+    sizes: '100vw',
+    width: 1344,
+    height: 756,
+  },
+  'slide-6': {
+    srcSet:
+      '/assets/aistudio/a1_1a73b12e-opt-768w.webp 768w, /assets/aistudio/a1_1a73b12e-opt-1024w.webp 1024w, /assets/aistudio/a1_1a73b12e-opt-1245w.webp 1245w',
+    sizes: '100vw',
+    width: 1245,
+    height: 700,
+  },
+};
+
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'en', name: 'English', nativeName: 'English', dir: 'ltr' },
   { code: 'ml', name: 'Malayalam', nativeName: 'മലയാളം', dir: 'ltr' },
